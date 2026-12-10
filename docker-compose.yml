@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: prefect
+      POSTGRES_PASSWORD: prefect
+      POSTGRES_DB: prefect
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prefect"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  prefect-server:
+    image: prefecthq/prefect:3.7.6-python3.12
+    command: prefect server start --host 0.0.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:prefect@postgres:5432/prefect
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_MESSAGING_BROKER: prefect.server.utilities.messaging.memory
+      PREFECT_MESSAGING_CACHE: prefect.server.utilities.messaging.memory
+    ports:
+      - "4200:4200"
+
+  setup:
+    build:
+      context: .
+    image: calango-prefect:latest
+    depends_on:
+      - prefect-server
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+    volumes:
+      - audit-data:/app/audit
+      - ./carteira.csv:/app/carteira.csv:ro
+    command: ["python", "/app/deploy.py"]
+
+  worker:
+    build:
+      context: .
+    image: calango-prefect:latest
+    depends_on:
+      - prefect-server
+      - setup
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+    volumes:
+      - audit-data:/app/audit
+      - ./carteira.csv:/app/carteira.csv:ro
+    command: prefect worker start --pool calango-pool --type process
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  audit-data:
