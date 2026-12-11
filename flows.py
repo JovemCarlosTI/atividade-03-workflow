@@ -97,7 +97,7 @@ def capture_open_weather(latitude: float, longitude: float) -> float:
         response.raise_for_status()
         payload = response.json()
     except requests.RequestException:
-        raise RuntimeError("OpenWeatherMap: falha na resposta HTTP")
+        raise RuntimeError("OpenWeatherMap: falha na resposta HTTP") from None
     except ValueError:
         raise RuntimeError("OpenWeatherMap: resposta JSON invalida")
 

@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:16
+    networks:
+      - calango-prefect
     environment:
       POSTGRES_USER: prefect
       POSTGRES_PASSWORD: prefect
@@ -15,13 +17,28 @@ services:
 
   prefect-server:
     image: prefecthq/prefect:3.7.6-python3.12
+    networks:
+      - calango-prefect
     command: prefect server start --host 0.0.0.0
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4200/api/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
     environment:
       PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:prefect@postgres:5432/prefect
       PREFECT_SERVER_API_HOST: 0.0.0.0
+      PREFECT_UI_API_URL: http://localhost:4200/api
       PREFECT_MESSAGING_BROKER: prefect.server.utilities.messaging.memory
       PREFECT_MESSAGING_CACHE: prefect.server.utilities.messaging.memory
     ports:
@@ -31,8 +48,11 @@ services:
     build:
       context: .
     image: calango-prefect:latest
+    networks:
+      - calango-prefect
     depends_on:
-      - prefect-server
+      prefect-server:
+        condition: service_healthy
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
@@ -45,17 +65,27 @@ services:
     build:
       context: .
     image: calango-prefect:latest
+    networks:
+      - calango-prefect
     depends_on:
-      - prefect-server
-      - setup
+      prefect-server:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
     volumes:
       - audit-data:/app/audit
       - ./carteira.csv:/app/carteira.csv:ro
-    command: prefect worker start --pool calango-pool --type process
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: prefect worker start --pool calango-docker-pool --type docker
     restart: unless-stopped
 
 volumes:
   postgres-data:
   audit-data:
+    name: calango-audit
+
+networks:
+  calango-prefect:
+    name: calango-prefect
