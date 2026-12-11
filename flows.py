@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import requests
-from prefect import flow, task
+from prefect import flow, get_run_logger, task
 from prefect.blocks.system import Secret
 
 
@@ -141,9 +141,10 @@ def capture_municipio(
         },
     }
     if suspicious:
-        print(
-            f"Municipio suspeito: {municipio} "
-            f"(diferenca={difference:.2f} C)"
+        get_run_logger().warning(
+            "Municipio suspeito: %s (diferenca=%.2f C)",
+            municipio,
+            difference,
         )
     return result
 
@@ -174,6 +175,7 @@ def persist_collection(data_ref: date, collection: dict[str, Any]) -> str:
 
 @flow(name="Coleta Climatica")
 def coleta_climatica(reference_date_text: str | None = None) -> dict[str, Any]:
+    logger = get_run_logger()
     data_ref = reference_date(reference_date_text)
     municipalities = load_municipios()
 
@@ -186,7 +188,11 @@ def coleta_climatica(reference_date_text: str | None = None) -> dict[str, Any]:
 
     failures = [item for item in captured if not item["success"]]
     for item in failures:
-        print(f"Municipio com falha: {item['municipio']} ({item['failure']})")
+        logger.warning(
+            "Municipio com falha: %s (%s)",
+            item["municipio"],
+            item["failure"],
+        )
 
     failure_ratio = len(failures) / len(captured) if captured else 1
     collection_success = failure_ratio <= 0.20
@@ -198,7 +204,7 @@ def coleta_climatica(reference_date_text: str | None = None) -> dict[str, Any]:
         "decisions": None,
     }
     audit_file = persist_collection(data_ref, collection)
-    print(f"Resultado da coleta gravado em {audit_file}")
+    logger.info("Resultado da coleta gravado em %s", audit_file)
 
     if not collection_success:
         raise RuntimeError(
@@ -310,6 +316,7 @@ def persist_decisions(data_ref: date, decisions: dict[str, Any]) -> str:
 
 @flow(name="Calculo de Indenizacoes")
 def indenizacao(reference_date_text: str | None = None) -> dict[str, Any]:
+    logger = get_run_logger()
     data_ref = reference_date(reference_date_text)
     path = audit_path(data_ref)
     if not path.exists():
@@ -326,14 +333,20 @@ def indenizacao(reference_date_text: str | None = None) -> dict[str, Any]:
     decisions = calculate_decisions(collection)
     audit_file = persist_decisions(data_ref, decisions)
 
-    print(
-        f"Indenizacoes ({len(decisions['indemnizations'])}): "
-        f"{decisions['indemnizations']}"
+    logger.info(
+        "Indenizacoes (%s): %s",
+        len(decisions["indemnizations"]),
+        decisions["indemnizations"],
     )
-    print(f"Alertas ({len(decisions['alerts'])}): {decisions['alerts']}")
-    print(
-        f"Conferencia manual ({len(decisions['manual_review'])}): "
-        f"{decisions['manual_review']}"
+    logger.info(
+        "Alertas (%s): %s",
+        len(decisions["alerts"]),
+        decisions["alerts"],
     )
-    print(f"Decisoes gravadas em {audit_file}")
+    logger.info(
+        "Conferencia manual (%s): %s",
+        len(decisions["manual_review"]),
+        decisions["manual_review"],
+    )
+    logger.info("Decisoes gravadas em %s", audit_file)
     return decisions

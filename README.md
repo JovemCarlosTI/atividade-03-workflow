@@ -39,6 +39,11 @@ os containers das runs. Assim, coleta e indenização podem executar em containe
 diferentes e ainda acessar os mesmos dados. O código dos flows e a carteira
 estão dentro da imagem executada pelas runs.
 
+As mensagens de execução são enviadas pelo logger do Prefect e ficam visíveis
+nos logs de cada run na interface. Elas registram municípios suspeitos ou com
+falha, os resultados de indenização e alerta e o caminho do arquivo de auditoria.
+O JSON por data continua sendo o registro duradouro dos dados e das decisões.
+
 ## Como subir o ambiente
 
 Requisitos: Docker com o plugin Docker Compose e acesso do worker ao socket
