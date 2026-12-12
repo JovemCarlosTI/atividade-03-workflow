@@ -26,6 +26,20 @@ def reference_date(value: str | None = None) -> date:
     return datetime.now(TZ).date()
 
 
+def ensure_collection_date_is_today(
+    data_ref: date,
+    today: date | None = None,
+) -> None:
+    current_date = today or datetime.now(TZ).date()
+    if data_ref != current_date:
+        raise ValueError(
+            "A coleta consulta clima atual e previsao; "
+            f"reference_date_text deve ser a data atual ({current_date.isoformat()}). "
+            "Para reprocessar uma data passada, use o JSON de auditoria existente "
+            "no flow de indenizacao."
+        )
+
+
 def audit_path(data_ref: date) -> Path:
     return AUDIT_DIR / f"{data_ref.isoformat()}.json"
 
@@ -35,7 +49,11 @@ def safe_api_error(api_name: str) -> RuntimeError:
 
 
 @task(retries=3, retry_delay_seconds=10)
-def capture_open_meteo(latitude: float, longitude: float) -> dict[str, Any]:
+def capture_open_meteo(
+    latitude: float,
+    longitude: float,
+    reference_date_text: str,
+) -> dict[str, Any]:
     params = {
         "latitude": latitude,
         "longitude": longitude,
@@ -57,15 +75,15 @@ def capture_open_meteo(latitude: float, longitude: float) -> dict[str, Any]:
     daily = payload.get("daily", {})
     dates = daily.get("time", [])
     precipitation = daily.get("precipitation_sum", [])
-    today = datetime.now(TZ).date()
+    data_ref = date.fromisoformat(reference_date_text)
     accumulated = 0.0
     forecast = 0.0
 
     for day_text, rain in zip(dates, precipitation):
         day = date.fromisoformat(day_text)
-        if today - timedelta(days=30) <= day < today:
+        if data_ref - timedelta(days=30) <= day < data_ref:
             accumulated += float(rain or 0)
-        if today <= day <= today + timedelta(days=6):
+        if data_ref <= day <= data_ref + timedelta(days=6):
             forecast += float(rain or 0)
 
     temperature = payload.get("current", {}).get("temperature_2m")
@@ -112,9 +130,10 @@ def capture_municipio(
     municipio: str,
     latitude: float,
     longitude: float,
+    reference_date_text: str,
 ) -> dict[str, Any]:
     try:
-        meteo = capture_open_meteo(latitude, longitude)
+        meteo = capture_open_meteo(latitude, longitude, reference_date_text)
         weather_temperature = capture_open_weather(latitude, longitude)
     except Exception as exc:
         return {
@@ -177,12 +196,14 @@ def persist_collection(data_ref: date, collection: dict[str, Any]) -> str:
 def coleta_climatica(reference_date_text: str | None = None) -> dict[str, Any]:
     logger = get_run_logger()
     data_ref = reference_date(reference_date_text)
+    ensure_collection_date_is_today(data_ref)
     municipalities = load_municipios()
 
     futures = capture_municipio.map(
         municipio=[item["municipio"] for item in municipalities],
         latitude=[item["latitude"] for item in municipalities],
         longitude=[item["longitude"] for item in municipalities],
+        reference_date_text=[data_ref.isoformat() for _ in municipalities],
     )
     captured = [future.result() for future in futures]
 
@@ -325,6 +346,11 @@ def indenizacao(reference_date_text: str | None = None) -> dict[str, Any]:
         )
 
     collection = json.loads(path.read_text(encoding="utf-8"))
+    if collection.get("reference_date") != data_ref.isoformat():
+        raise RuntimeError(
+            f"A data de referencia no arquivo de coleta nao corresponde "
+            f"a {data_ref.isoformat()}"
+        )
     if collection["collection_status"] != "success":
         raise RuntimeError(
             f"A coleta de {data_ref.isoformat()} nao terminou com sucesso"

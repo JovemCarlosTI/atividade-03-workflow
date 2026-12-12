@@ -90,6 +90,11 @@ A coleta está agendada diariamente para as 06:00, no fuso horário
 dispara o deployment de indenização. Normalmente, basta deixar o Prefect Server
 e o worker em execução.
 
+As APIs usadas na coleta fornecem condições atuais e previsão. Por isso, uma
+nova coleta só aceita a data atual; não é possível reconstruir temperaturas
+atuais ou previsões de uma data passada. Para reprocessar uma data histórica,
+use o JSON de auditoria que foi gravado naquele dia no flow de indenização.
+
 Para iniciar a coleta manualmente para a data atual:
 
 ```bash
